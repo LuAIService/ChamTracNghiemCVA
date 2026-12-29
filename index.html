@@ -180,6 +180,13 @@ nav button.on{color:var(--acc);font-weight:600}
       <input type="file" id="fBk" accept=".json,application/json" hidden>
     </div>
     <div class="card">
+      <h2>Lưu ảnh phiếu đã chấm ra máy</h2>
+      <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="sImgOn" style="width:22px;height:22px"> Mỗi lần bấm Lưu, lưu thêm ảnh phiếu đã chấm ra máy</label>
+      <p class="info">Tên file: Mã đề - Lớp - Họ tên - ngày giờ phút lưu, ví dụ 101 - Yellow - Nguyễn Văn An - 29-12-2026 16h49.jpg</p>
+      <p class="info" id="sDirInfo"></p>
+      <div class="row hidden" id="sDirRow" style="margin-top:8px"><button class="pri" id="sDir">Chọn thư mục lưu ảnh</button></div>
+    </div>
+    <div class="card">
       <h2>Cài lên màn hình chính</h2>
       <p class="info" id="bInstall"></p>
     </div>
@@ -187,7 +194,7 @@ nav button.on{color:var(--acc);font-weight:600}
       <h2>Xóa dữ liệu</h2>
       <p class="info">Xóa hết đề, học sinh, kết quả và ảnh trong máy này. Nên sao lưu trước.</p>
       <div class="row" style="margin-top:8px"><button class="dan" id="bWipe">Xóa toàn bộ dữ liệu</button></div>
-      <p class="info">Phiên bản 202612290907</p>
+      <p class="info">Phiên bản 202612290950</p>
     </div>
   </section>
 </main>
@@ -489,7 +496,7 @@ var OMR = (function () {
       } else {
         item.status = 'unsure';
         if (top >= T.FAINT) { item.reason = 'Ô tô chưa đủ đậm'; item.suggest = LETTERS[idx[0]]; }
-        else { item.reason = 'Không thấy ô nào được tô'; item.suggest = ''; }
+        else { item.status = 'ok'; item.ans = ''; item.reason = ''; item.suggest = ''; } // bỏ trống: không cần kiểm tra lại
       }
       if (item.status === 'ok' && bordBad) { item.status = 'unsure'; item.reason = 'Ảnh lóa hoặc mờ ở câu này'; item.suggest = item.ans; item.ans = ''; }
       res.push(item);
@@ -687,7 +694,7 @@ if (typeof module !== 'undefined') module.exports = Files;
 /* Lưu dữ liệu trong máy (IndexedDB) */
 var Store = (function () {
   'use strict';
-  var DBN = 'cham-thi-trac-nghiem', VER = 1, dbp = null;
+  var DBN = 'cham-thi-trac-nghiem', VER = 2, dbp = null;
   function open() {
     if (dbp) return dbp;
     dbp = new Promise(function (ok, fail) {
@@ -698,6 +705,7 @@ var Store = (function () {
         if (!d.objectStoreNames.contains('students')) d.createObjectStore('students', { keyPath: 'id' });
         if (!d.objectStoreNames.contains('results')) d.createObjectStore('results', { keyPath: 'id' });
         if (!d.objectStoreNames.contains('images')) d.createObjectStore('images', { keyPath: 'id' });
+        if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv', { keyPath: 'k' });
       };
       r.onsuccess = function () { ok(r.result); };
       r.onerror = function () { fail(r.error || new Error('Không mở được bộ nhớ của app')); };
@@ -795,10 +803,10 @@ var Store = (function () {
     if (dlNs === undefined) dlNs = await Promise.race([window.claude.use('downloads').catch(() => null), new Promise(r => setTimeout(() => r(null), 4000))]);
     return dlNs;
   }
-  async function saveFile(blob, name) {
+  async function saveFile(blob, name, quiet) {
     const dl = await claudeDownloads();
     if (dl) {
-      try { await dl.save({ filename: name, data: blob }); toast('Đã lưu file ' + name); }
+      try { await dl.save({ filename: name, data: blob }); if (!quiet) toast('Đã lưu file ' + name); }
       catch (e) { if (!e || e.code !== 'declined') toast('Chưa lưu được file: ' + ((e && e.message) || 'không rõ lỗi')); }
       return;
     }
@@ -809,7 +817,7 @@ var Store = (function () {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    toast('Đã tạo file ' + name);
+    if (!quiet) toast('Đã tạo file ' + name);
   }
 
   /* ---------- Điều hướng ---------- */
@@ -946,7 +954,15 @@ var Store = (function () {
     catch (e) { toast('Chưa lưu được: ' + e.message); $('btnSave').disabled = false; return; }
     RS = RS.filter(r => r.id !== res.id).concat(res);
     const g = grade(res.ans, ex);
-    toast(`Đã lưu ${st.ten}: ${fmt(g.diem)} điểm`);
+    let msg = `Đã lưu ${st.ten}: ${fmt(g.diem)} điểm`;
+    if (pref('saveimg') !== '0') {
+      try {
+        const c = annotate(cur.img, ex, res.ans, st.ten);
+        const where = await saveGraded(await toBlob(c, 0.85), gradedName(ex.ma, st.lop, st.ten, new Date(res.time)));
+        msg += where ? ` và ảnh vào thư mục ${where}` : ' và ảnh phiếu';
+      } catch (e) { msg += `. Chưa lưu được ảnh ra máy: ${e.message || e}`; }
+    }
+    toast(msg);
     clearCur(); renderStudents(''); $('cHs').value = ''; updateChamButtons(); window.scrollTo(0, 0);
   };
 
@@ -1028,6 +1044,35 @@ var Store = (function () {
     closeCamera();
     await handleImage(c);
   }
+
+  /* ---------- Lưu ảnh đã chấm ra thư mục ---------- */
+  const pad2 = v => String(v).padStart(2, '0');
+  const gradedName = (ma, lop, ten, d) => safeName(`${ma} - ${lop} - ${ten} - ${pad2(d.getDate())}-${pad2(d.getMonth() + 1)}-${d.getFullYear()} ${pad2(d.getHours())}h${pad2(d.getMinutes())}`) + '.jpg';
+  const canPickDir = typeof window.showDirectoryPicker === 'function' && !(window.claude && window.claude.use);
+  async function getDir() { try { const r = await Store.get('kv', 'dir'); return r ? r.v : null; } catch (e) { return null; } }
+  async function saveGraded(blob, name) {
+    const dir = canPickDir ? await getDir() : null;
+    if (dir) {
+      let perm = await dir.queryPermission({ mode: 'readwrite' });
+      if (perm !== 'granted') perm = await dir.requestPermission({ mode: 'readwrite' });
+      if (perm === 'granted') {
+        const fh = await dir.getFileHandle(name, { create: true }), w = await fh.createWritable();
+        await w.write(blob); await w.close(); return dir.name;
+      }
+    }
+    await saveFile(blob, name, true); return '';
+  }
+  async function renderSaveImg() {
+    $('sImgOn').checked = pref('saveimg') !== '0';
+    $('sDirRow').classList.toggle('hidden', !canPickDir);
+    if (canPickDir) { const d = await getDir(); $('sDirInfo').textContent = d ? `Ảnh lưu vào thư mục: ${d.name}. Bấm nút dưới để đổi thư mục.` : 'Chưa chọn thư mục. Chưa chọn thì ảnh vào thư mục Tải xuống (Downloads).'; }
+    else $('sDirInfo').textContent = isIOS ? 'iPhone: mỗi lần lưu, app mở bảng Chia sẻ, chị chọn Lưu vào Tệp và chọn thư mục. Lần sau iPhone thường nhớ thư mục đã chọn.' : 'Điện thoại Android: ảnh tự vào thư mục Tải xuống (Download) của máy.';
+  }
+  $('sImgOn').onchange = () => { pref('saveimg', $('sImgOn').checked ? '1' : '0'); };
+  $('sDir').onclick = async () => {
+    try { const d = await window.showDirectoryPicker({ mode: 'readwrite', id: 'cham-thi-anh' }); await Store.put('kv', { k: 'dir', v: d }); toast('Đã chọn thư mục ' + d.name); renderSaveImg(); }
+    catch (e) { if (!e || e.name !== 'AbortError') toast('Chưa chọn được thư mục: ' + (e && e.message || e)); }
+  };
 
   /* ================= KẾT QUẢ ================= */
   let checked = new Set();
@@ -1273,6 +1318,7 @@ var Store = (function () {
 
   /* ================= SAO LƯU ================= */
   async function renderBk() {
+    renderSaveImg();
     let s = `Trong máy: ${EX.length} đề, ${ST.length} học sinh, ${RS.length} bài đã chấm.`;
     try { const e = await navigator.storage.estimate(); s += ` Đang dùng khoảng ${Math.round(e.usage / 1048576)} MB.`; } catch (x) { /* không hỗ trợ */ }
     try { if (navigator.storage.persisted && await navigator.storage.persisted()) s += ' Trình duyệt đã cho phép giữ dữ liệu lâu dài.'; } catch (x) { /* bỏ qua */ }
