@@ -43,6 +43,11 @@ nav button.on{color:var(--acc);font-weight:600}
 .stage{position:relative;background:#000;border-radius:10px;overflow:hidden;width:100%;aspect-ratio:16/9;margin:0 auto;max-width:100%}
 .stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .stage .off{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#cfd8df;text-align:center;padding:10px;font-size:15px}
+.stage{cursor:pointer;touch-action:manipulation}.stage.flash::after{content:"";position:absolute;inset:0;background:#fff;opacity:.6}
+button.shot{font-size:20px;min-height:58px}
+.nmbox{border:1px solid var(--line);border-radius:8px;padding:4px 6px;margin-bottom:8px;background:#fff}
+.nmbox span{display:block;font-size:12px;color:#5b6b78}
+.nmbox canvas{width:100%;height:auto;display:block}
 .status{font-size:17px;font-weight:600;margin:8px 0 0;min-height:1.45em}
 .status.ok{color:var(--ok)}.status.bad{color:var(--bad)}.status.wait{color:var(--warn)}
 .count{font-size:14px;color:var(--mute);margin:4px 0 0}
@@ -104,10 +109,9 @@ nav button.on{color:var(--acc);font-weight:600}
   <section class="view on" id="vCham">
     <div class="card">
       <div class="stage" id="stage"><video id="video" playsinline muted autoplay></video><canvas id="overlay"></canvas><div class="off" id="camOff">Camera đang tắt</div></div>
-      <p class="status" id="status">Đặt phiếu vào khung, thấy đủ 4 ô vuông góc là app tự chụp</p>
+      <p class="status" id="status">Đặt phiếu khớp khung nét đứt, rồi chạm vào hình để chụp</p>
       <div class="row" style="margin-top:8px">
-        <button class="pri" id="btnShot">Chụp ngay</button>
-        <button id="btnNext">Chấm phiếu tiếp</button>
+        <button class="pri shot" id="btnShot">Chụp</button>
       </div>
       <div class="row" style="margin-top:8px">
         <button id="btnFile">Chọn ảnh</button>
@@ -118,6 +122,7 @@ nav button.on{color:var(--acc);font-weight:600}
       <p class="info" id="verCham"></p>
     </div>
     <div class="card hidden" id="res">
+      <div class="nmbox"><span>Họ và tên trên phiếu</span><canvas id="rName"></canvas></div>
       <div class="rhead"><div class="de" id="rDe"></div><div class="pts" id="rPts"></div></div>
       <div id="rWrong"></div>
       <div id="rLook"></div>
@@ -616,7 +621,7 @@ var Store = (function () {
 
 </script>
 <script>
-window.APP_VER = '202612301630';
+window.APP_VER = '202612301643';
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -701,23 +706,34 @@ window.APP_VER = '202612301630';
   }
   $('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); });
 
-  /* ================= CAMERA, TỰ CHỤP ================= */
-  // Trạng thái: off | seek (tìm phiếu) | busy (đang chấm) | hold (chờ rút phiếu ra) | cool (chờ chụp lại)
-  let stream = null, timer = 0, state = 'off', stable = 0, lastQ = null, gone = 0, coolUntil = 0;
-  const small = document.createElement('canvas'), sctx = small.getContext('2d', { willReadFrequently: true });
-  // Khung camera theo đúng tỉ lệ hình camera (dọc hay ngang), to khi đang tìm phiếu, nhỏ lại khi đang hiện kết quả
+  /* ================= CAMERA, CHẠM ĐỂ CHỤP ================= */
+  // Trạng thái: off | ready (chờ chạm) | busy (đang chấm)
+  let stream = null, state = 'off';
+  function setStatus(text, cls) { const s = $('status'); s.textContent = text; s.className = 'status' + (cls ? ' ' + cls : ''); }
+  // Khung camera theo đúng tỉ lệ hình camera (dọc hay ngang), to khi chưa có kết quả, nhỏ lại khi đang hiện kết quả
   function sizeStage() {
     const st = $('stage'), v = $('video'), card = st.parentElement;
     const ar = v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight : 16 / 9;
     const W = card.clientWidth - 24, wide = window.innerWidth >= 900;
-    const maxH = window.innerHeight * (wide ? 0.75 : (cur ? 0.36 : 0.68));
+    const maxH = window.innerHeight * (wide ? 0.75 : (cur ? 0.40 : 0.66));
     const h = Math.min(maxH, W / ar);
     st.style.aspectRatio = 'auto'; st.style.height = Math.round(h) + 'px'; st.style.width = Math.round(h * ar) + 'px';
+    drawGuide();
   }
   window.addEventListener('resize', () => setTimeout(sizeStage, 50));
   const portrait = () => { const v = $('video'); return v.videoHeight > v.videoWidth; };
-  const seekHint = () => portrait() ? 'Để phiếu nằm dọc theo khung, thấy đủ 4 ô vuông góc là app tự chụp' : 'Đặt phiếu vào khung, thấy đủ 4 ô vuông góc là app tự chụp';
-  function setStatus(text, cls) { const s = $('status'); s.textContent = text; s.className = 'status' + (cls ? ' ' + cls : ''); }
+  const readyHint = () => (portrait() ? 'Đặt phiếu nằm dọc, khớp khung nét đứt, rồi chạm vào hình để chụp' : 'Đặt phiếu khớp khung nét đứt, rồi chạm vào hình để chụp');
+  // Khung nét đứt gợi ý chỗ đặt phiếu, 4 ô vuông ở 4 góc khung trùng với 4 ô vuông đen trên phiếu
+  function drawGuide() {
+    const o = $('overlay'), v = $('video'); o.width = o.clientWidth; o.height = o.clientHeight;
+    const x = o.getContext('2d'); x.clearRect(0, 0, o.width, o.height); if (!stream || !v.videoWidth) return;
+    const w = v.videoWidth, h = v.videoHeight, sc = Math.min(o.width / w, o.height / h), ox = (o.width - w * sc) / 2, oy = (o.height - h * sc) / 2;
+    const fw = w * sc, fh = h * sc, sa = fw >= fh ? 1344 / 756 : 756 / 1344;
+    let gw = fw * 0.9, gh = gw / sa; if (gh > fh * 0.9) { gh = fh * 0.9; gw = gh * sa; }
+    const gx = ox + (fw - gw) / 2, gy = oy + (fh - gh) / 2, m = Math.min(gw, gh) * 0.06;
+    x.strokeStyle = 'rgba(255,255,255,0.9)'; x.lineWidth = 3; x.setLineDash([10, 8]); x.strokeRect(gx, gy, gw, gh); x.setLineDash([]);
+    x.strokeStyle = '#ffd400'; x.lineWidth = 3; [[gx, gy], [gx + gw - m, gy], [gx, gy + gh - m], [gx + gw - m, gy + gh - m]].forEach(([a, b]) => x.strokeRect(a, b, m, m));
+  }
   async function startCamera() {
     if (stream) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('camOff').textContent = 'Máy này không mở được camera trong app. Chị dùng nút Chọn ảnh.'; return; }
@@ -727,81 +743,34 @@ window.APP_VER = '202612301630';
       stream = null; $('camOff').textContent = 'Chưa mở được camera. Chị cho phép app dùng camera rồi bấm Bật camera, hoặc dùng nút Chọn ảnh.';
       $('btnCam').textContent = 'Bật camera'; return;
     }
-    const v = $('video'); v.srcObject = stream; v.onloadedmetadata = () => { sizeStage(); if (state === 'seek') setStatus(seekHint()); }; try { await v.play(); } catch (e) { /* iOS tự phát */ }
+    const v = $('video'); v.srcObject = stream; v.onloadedmetadata = () => { sizeStage(); if (state === 'ready' && !cur) setStatus(readyHint()); };
+    try { await v.play(); } catch (e) { /* iOS tự phát */ }
     try { const tr = stream.getVideoTracks()[0], cap = tr.getCapabilities ? tr.getCapabilities() : {}; if (cap.focusMode && cap.focusMode.includes('continuous')) await tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) { /* bỏ qua */ }
-    sizeStage();
-    $('camOff').classList.add('hidden'); $('btnCam').textContent = 'Tắt camera';
-    state = cur ? 'hold' : 'seek'; stable = 0; lastQ = null; gone = 0;
-    if (state === 'seek') setStatus(seekHint());
-    clearInterval(timer); timer = setInterval(scan, 200); keepAwake(true);
+    $('camOff').classList.add('hidden'); $('btnCam').textContent = 'Tắt camera'; $('btnShot').disabled = false;
+    state = 'ready'; if (!cur) setStatus(readyHint()); sizeStage(); keepAwake(true);
   }
   function stopCamera() {
-    clearInterval(timer); timer = 0;
     if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; state = 'off';
     $('camOff').classList.remove('hidden'); $('camOff').textContent = 'Camera đang tắt'; $('btnCam').textContent = 'Bật camera';
-    const o = $('overlay'); o.getContext('2d').clearRect(0, 0, o.width, o.height); keepAwake(false);
+    drawGuide(); keepAwake(false);
   }
   $('btnCam').onclick = () => { if (stream) { pref('cam', 'off'); stopCamera(); } else { pref('cam', 'on'); startCamera(); } };
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && stream) keepAwake(true); });
-
-  function scan() {
-    const v = $('video'); if (!v.videoWidth || state === 'busy' || state === 'off') return;
-    const k = SCAN_SIDE / Math.max(v.videoWidth, v.videoHeight);
-    small.width = Math.round(v.videoWidth * k); small.height = Math.round(v.videoHeight * k);
-    sctx.drawImage(v, 0, 0, small.width, small.height);
-    const d = sctx.getImageData(0, 0, small.width, small.height);
-    const q = OMR.quickQuad(OMR.toGray(d.data, small.width, small.height), small.width, small.height);
-    const seen = q && q.frac > 0.04;
-    if (state === 'hold') {           // chờ giáo viên rút phiếu vừa chấm ra
-      gone = seen ? 0 : gone + 1; drawOverlay(seen ? q : null, small.width, small.height, '#9aa7b1');
-      if (gone >= 4) { state = 'seek'; stable = 0; lastQ = null; setStatus(portrait() ? 'Đặt phiếu tiếp theo nằm dọc theo khung' : 'Đặt phiếu tiếp theo vào khung'); }
-      return;
-    }
-    if (state === 'cool') { drawOverlay(q, small.width, small.height, '#ffd400'); if (Date.now() < coolUntil) return; state = 'seek'; stable = 0; lastQ = null; }
-    if (q && q.frac > 0.08) {
-      const move = lastQ ? Math.max(...q.pts.map((p, i) => Math.hypot(p[0] - lastQ.pts[i][0], p[1] - lastQ.pts[i][1]))) : 99;
-      stable = move < Math.max(small.width, small.height) * 0.02 ? stable + 1 : 0; lastQ = q;
-      drawOverlay(q, small.width, small.height, stable >= 1 ? '#2ecc71' : '#ffd400');
-      setStatus(stable >= 1 ? 'Giữ yên...' : 'Đã thấy phiếu, giữ yên', 'wait');
-      if (stable >= 2) captureVideo();
-    } else {
-      stable = 0; lastQ = q; drawOverlay(q, small.width, small.height, '#ffd400');
-      setStatus(q ? 'Đưa máy lại gần để phiếu to hơn trong khung' : seekHint());
-    }
-  }
-  function drawOverlay(q, w, h, color) {
-    const o = $('overlay'); o.width = o.clientWidth; o.height = o.clientHeight;
-    const x = o.getContext('2d'); x.clearRect(0, 0, o.width, o.height);
-    const sc = Math.min(o.width / w, o.height / h), ox = (o.width - w * sc) / 2, oy = (o.height - h * sc) / 2;
-    if (!q) { // khung gợi ý chỗ đặt phiếu, theo chiều của khung hình
-      if (state !== 'seek' && state !== 'cool') return;
-      const fw = w * sc, fh = h * sc, sa = fw >= fh ? 1344 / 756 : 756 / 1344;
-      let gw = fw * 0.86, gh = gw / sa; if (gh > fh * 0.86) { gh = fh * 0.86; gw = gh * sa; }
-      const gx = ox + (fw - gw) / 2, gy = oy + (fh - gh) / 2, m = Math.min(gw, gh) * 0.07;
-      x.strokeStyle = 'rgba(255,255,255,0.85)'; x.lineWidth = 3; x.setLineDash([10, 8]); x.strokeRect(gx, gy, gw, gh); x.setLineDash([]);
-      x.fillStyle = 'rgba(255,255,255,0.85)'; [[gx, gy], [gx + gw - m, gy], [gx, gy + gh - m], [gx + gw - m, gy + gh - m]].forEach(([a, b]) => x.fillRect(a, b, m, m));
-      return;
-    }
-    x.strokeStyle = color; x.lineWidth = 4; x.beginPath();
-    q.pts.forEach((p, i) => { const X = ox + p[0] * sc, Y = oy + p[1] * sc; i ? x.lineTo(X, Y) : x.moveTo(X, Y); }); x.closePath(); x.stroke();
-  }
-  function captureVideo() {
-    const v = $('video'); state = 'busy';
+  function shoot() {
+    if (!stream) { pref('cam', 'on'); startCamera(); return; }
+    const v = $('video'); if (!v.videoWidth || state === 'busy') return;
+    state = 'busy';
     const k = Math.min(1, MAX_SIDE / Math.max(v.videoWidth, v.videoHeight));
     const c = document.createElement('canvas'); c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
     c.getContext('2d', { willReadFrequently: true }).drawImage(v, 0, 0, c.width, c.height);
+    const st = $('stage'); st.classList.add('flash'); setTimeout(() => st.classList.remove('flash'), 150);
     setStatus('Đang chấm...', 'wait');
-    setTimeout(() => processCanvas(c, true), 0);
+    setTimeout(() => { try { processCanvas(c, true); } finally { if (state === 'busy') state = stream ? 'ready' : 'off'; } }, 30);
   }
-  // Chụp ngay khung hình đang thấy, không chờ app tự nhận 4 góc
-  $('btnShot').onclick = () => {
-    if (!stream) { pref('cam', 'on'); startCamera(); return; }
-    const v = $('video'); if (!v.videoWidth || state === 'busy') return;
-    captureVideo();
-  };
-  $('btnNext').onclick = () => { if (!stream) { pref('cam', 'on'); startCamera(); return; } state = 'seek'; stable = 0; lastQ = null; setStatus(seekHint()); };
+  $('stage').addEventListener('click', shoot);
+  $('btnShot').onclick = shoot;
   $('btnFile').onclick = () => $('fImg').click();
-  $('fImg').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; state = stream ? 'busy' : state; setStatus('Đang chấm...', 'wait'); processCanvas(await loadFileCanvas(f), false); };
+  $('fImg').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; setStatus('Đang chấm...', 'wait'); processCanvas(await loadFileCanvas(f), false); };
   async function loadFileCanvas(file) {
     let src;
     if (window.createImageBitmap) { try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { src = null; } }
@@ -816,8 +785,7 @@ window.APP_VER = '202612301630';
   let cur = null, prev = null, pick = -1;   // cur: {ex, items, warped canvas, counted}
   function clearResult() { cur = null; pick = -1; renderResult(); }
   function retake(msg) {
-    clearResult(); beep('bad'); setStatus(msg + '. Chụp lại.', 'bad');
-    if (stream) { state = 'cool'; coolUntil = Date.now() + 1500; }
+    clearResult(); beep('bad'); setStatus(msg + '. Chị đặt lại phiếu khớp khung rồi chạm để chụp lại.', 'bad');
   }
   function processCanvas(c, fromCam) {
     const t0 = performance.now();
@@ -827,7 +795,7 @@ window.APP_VER = '202612301630';
     if (!r.maDe) { retake(r.maWhy); return; }
     if (r.retake) { retake(r.reason); return; }
     const ex = exam(r.maDe);
-    if (!ex) { clearResult(); beep('bad'); setStatus(`Phiếu tô mã đề ${r.maDe} nhưng mã đề ${r.maDe} chưa có đáp án. Vào mục Mã đề để nhập.`, 'bad'); if (stream) { state = 'hold'; gone = 0; } return; }
+    if (!ex) { clearResult(); beep('bad'); setStatus(`Phiếu tô mã đề ${r.maDe} nhưng mã đề ${r.maDe} chưa có đáp án. Vào mục Mã đề để nhập.`, 'bad'); return; }
     const wc = document.createElement('canvas'); wc.width = r.warped.w; wc.height = r.warped.h;
     wc.getContext('2d').putImageData(new ImageData(r.warped.data, r.warped.w, r.warped.h), 0, 0);
     const items = r.items.slice(0, ex.soCau).map(it => ({ ans: it.ans, flag: it.flag, marks: it.marks, read: it.ans }));
@@ -836,16 +804,14 @@ window.APP_VER = '202612301630';
     // Cùng đáp án và cùng chữ viết ở ô họ tên với phiếu vừa chấm: coi là chụp lại tờ cũ, giữ kết quả cũ, không đếm thêm
     if (prev && prev.sig === sig && thumbDiff(prev.th, th) < 2.5) {
       cur = prev; cur.dupSeen = true; pick = -1;
-      if (stream) { state = 'hold'; gone = 0; }
-      setStatus('Phiếu này vừa chấm rồi, app không đếm lại. Rút phiếu ra rồi đặt phiếu tiếp theo.', 'wait');
+      setStatus('Phiếu này vừa chấm rồi, app không đếm lại.', 'wait');
       renderResult(); return;
     }
     cur = { ex, items, wc, sig, th, dupSeen: false, extra: 0, ms: Math.round(performance.now() - t0) };
     pick = -1; prev = cur;
     countSheet(ex.ma);
     beep('ok');
-    if (stream) { state = 'hold'; gone = 0; }
-    setStatus(stream ? `Đã chấm xong mã đề ${ex.ma}. Rút phiếu ra rồi đặt phiếu tiếp theo.` : `Đã chấm xong mã đề ${ex.ma}.`, 'ok');
+    setStatus(stream ? `Đã chấm mã đề ${ex.ma}. Đặt phiếu tiếp theo rồi chạm vào hình để chụp.` : `Đã chấm mã đề ${ex.ma}.`, 'ok');
     renderResult();
     if (!fromCam) $('res').scrollIntoView({ block: 'start' });
   }
@@ -876,6 +842,7 @@ window.APP_VER = '202612301630';
     if (!cur) { $('res').classList.add('hidden'); return; }
     const ex = cur.ex, g = grade(cur.items, ex);
     $('res').classList.remove('hidden');
+    { const nc = $('rName'), k = cur.wc.width / OMR.TW, B = OMR.NAME_BOX; nc.width = Math.round(B.w * k); nc.height = Math.round(B.h * k); nc.getContext('2d').drawImage(cur.wc, B.x * k, B.y * k, B.w * k, B.h * k, 0, 0, nc.width, nc.height); }
     $('rDe').innerHTML = `Mã đề ${esc(ex.ma)}${ex.ten ? ' · ' + esc(ex.ten) : ''}<small>Đúng ${g.dung}/${g.n} · ${fmt(ex.diemCau)} điểm/câu</small>`;
     $('rPts').innerHTML = `${fmt(g.diem)}<small>/ ${fmt(g.max)} điểm</small>`;
     const wrong = g.rows.filter(x => x.st !== 'dung');
