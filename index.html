@@ -40,7 +40,7 @@ nav button svg{width:24px;height:24px}
 nav button.on{color:var(--acc);font-weight:600}
 .view{display:none}.view.on{display:block}
 /* camera */
-.stage{position:relative;background:#000;border-radius:10px;overflow:hidden;aspect-ratio:16/9;max-height:34vh;margin:0 auto}
+.stage{position:relative;background:#000;border-radius:10px;overflow:hidden;width:100%;aspect-ratio:16/9;margin:0 auto;max-width:100%}
 .stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .stage .off{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#cfd8df;text-align:center;padding:10px;font-size:15px}
 .status{font-size:17px;font-weight:600;margin:8px 0 0;min-height:1.45em}
@@ -94,7 +94,7 @@ nav button.on{color:var(--acc);font-weight:600}
 .modal .box h3{margin:0 0 8px;font-size:18px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(80px + env(safe-area-inset-bottom));background:#13202b;color:#fff;padding:10px 16px;border-radius:10px;z-index:40;max-width:90%;text-align:center;font-size:15px}
 .hidden{display:none!important}
-@media (min-width:900px){#vCham.on{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:10px;align-items:start}#vCham .card{margin:0}main{max-width:1280px}.stage{max-height:none}}
+@media (min-width:900px){#vCham.on{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:10px;align-items:start}#vCham .card{margin:0}main{max-width:1280px}}
 </style>
 </head>
 <body>
@@ -589,7 +589,7 @@ var Store = (function () {
 
 </script>
 <script>
-window.APP_VER = '202612301549';
+window.APP_VER = '202612301607';
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -598,7 +598,7 @@ window.APP_VER = '202612301549';
   const CODES = ['1', '2', '3', '4'];
   const STEPS = [0.25, 0.5, 0.75, 1, 1.5, 2];
   const S = 1.0;            // tỉ lệ ảnh phiếu đã nắn so với mẫu 1344x756 (đã thử: 1.0 đọc đúng như 1.5, nhanh hơn)
-  const MAX_SIDE = 1600;    // cạnh dài tối đa của ảnh đem chấm (đã thử: 1600 đọc đúng như 2400)
+  const MAX_SIDE = 1920;    // cạnh dài tối đa của ảnh đem chấm (đã thử: 1600 đọc đúng như 2400; để 1920 cho phiếu nhỏ trong khung)
   const SCAN_SIDE = 640;    // cạnh dài khung hình nhỏ để dò 4 góc
   const fmt = x => String(Math.round(x * 1000) / 1000).replace('.', ',');
   const norm = s => String(s || '').normalize('NFC').replace(/\s+/g, ' ').trim();
@@ -678,6 +678,18 @@ window.APP_VER = '202612301549';
   // Trạng thái: off | seek (tìm phiếu) | busy (đang chấm) | hold (chờ rút phiếu ra) | cool (chờ chụp lại)
   let stream = null, timer = 0, state = 'off', stable = 0, lastQ = null, gone = 0, coolUntil = 0;
   const small = document.createElement('canvas'), sctx = small.getContext('2d', { willReadFrequently: true });
+  // Khung camera theo đúng tỉ lệ hình camera (dọc hay ngang), to khi đang tìm phiếu, nhỏ lại khi đang hiện kết quả
+  function sizeStage() {
+    const st = $('stage'), v = $('video'), card = st.parentElement;
+    const ar = v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight : 16 / 9;
+    const W = card.clientWidth - 24, wide = window.innerWidth >= 900;
+    const maxH = window.innerHeight * (wide ? 0.75 : (cur ? 0.36 : 0.68));
+    const h = Math.min(maxH, W / ar);
+    st.style.aspectRatio = 'auto'; st.style.height = Math.round(h) + 'px'; st.style.width = Math.round(h * ar) + 'px';
+  }
+  window.addEventListener('resize', () => setTimeout(sizeStage, 50));
+  const portrait = () => { const v = $('video'); return v.videoHeight > v.videoWidth; };
+  const seekHint = () => portrait() ? 'Để phiếu nằm dọc theo khung, thấy đủ 4 ô vuông góc là app tự chụp' : 'Đặt phiếu vào khung, thấy đủ 4 ô vuông góc là app tự chụp';
   function setStatus(text, cls) { const s = $('status'); s.textContent = text; s.className = 'status' + (cls ? ' ' + cls : ''); }
   async function startCamera() {
     if (stream) return;
@@ -688,10 +700,12 @@ window.APP_VER = '202612301549';
       stream = null; $('camOff').textContent = 'Chưa mở được camera. Chị cho phép app dùng camera rồi bấm Bật camera, hoặc dùng nút Chọn ảnh.';
       $('btnCam').textContent = 'Bật camera'; return;
     }
-    const v = $('video'); v.srcObject = stream; try { await v.play(); } catch (e) { /* iOS tự phát */ }
+    const v = $('video'); v.srcObject = stream; v.onloadedmetadata = () => { sizeStage(); if (state === 'seek') setStatus(seekHint()); }; try { await v.play(); } catch (e) { /* iOS tự phát */ }
+    try { const tr = stream.getVideoTracks()[0], cap = tr.getCapabilities ? tr.getCapabilities() : {}; if (cap.focusMode && cap.focusMode.includes('continuous')) await tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) { /* bỏ qua */ }
+    sizeStage();
     $('camOff').classList.add('hidden'); $('btnCam').textContent = 'Tắt camera';
     state = cur ? 'hold' : 'seek'; stable = 0; lastQ = null; gone = 0;
-    if (state === 'seek') setStatus('Đặt phiếu vào khung, thấy đủ 4 ô vuông góc là app tự chụp');
+    if (state === 'seek') setStatus(seekHint());
     clearInterval(timer); timer = setInterval(scan, 200); keepAwake(true);
   }
   function stopCamera() {
@@ -710,14 +724,14 @@ window.APP_VER = '202612301549';
     sctx.drawImage(v, 0, 0, small.width, small.height);
     const d = sctx.getImageData(0, 0, small.width, small.height);
     const q = OMR.quickQuad(OMR.toGray(d.data, small.width, small.height), small.width, small.height);
-    const seen = q && q.frac > 0.12;
+    const seen = q && q.frac > 0.06;
     if (state === 'hold') {           // chờ giáo viên rút phiếu vừa chấm ra
       gone = seen ? 0 : gone + 1; drawOverlay(seen ? q : null, small.width, small.height, '#9aa7b1');
-      if (gone >= 4) { state = 'seek'; stable = 0; lastQ = null; setStatus('Đặt phiếu tiếp theo vào khung'); }
+      if (gone >= 4) { state = 'seek'; stable = 0; lastQ = null; setStatus(portrait() ? 'Đặt phiếu tiếp theo nằm dọc theo khung' : 'Đặt phiếu tiếp theo vào khung'); }
       return;
     }
     if (state === 'cool') { drawOverlay(q, small.width, small.height, '#ffd400'); if (Date.now() < coolUntil) return; state = 'seek'; stable = 0; lastQ = null; }
-    if (q && q.frac > 0.18) {
+    if (q && q.frac > 0.12) {
       const move = lastQ ? Math.max(...q.pts.map((p, i) => Math.hypot(p[0] - lastQ.pts[i][0], p[1] - lastQ.pts[i][1]))) : 99;
       stable = move < small.width * 0.012 ? stable + 1 : 0; lastQ = q;
       drawOverlay(q, small.width, small.height, stable >= 1 ? '#2ecc71' : '#ffd400');
@@ -725,13 +739,22 @@ window.APP_VER = '202612301549';
       if (stable >= 2) captureVideo();
     } else {
       stable = 0; lastQ = q; drawOverlay(q, small.width, small.height, '#ffd400');
-      setStatus(q ? 'Đưa máy lại gần, hoặc đặt phiếu to hơn trong khung' : 'Đặt phiếu vào khung, thấy đủ 4 ô vuông góc là app tự chụp');
+      setStatus(q ? 'Đưa máy lại gần để phiếu to hơn trong khung' : seekHint());
     }
   }
   function drawOverlay(q, w, h, color) {
     const o = $('overlay'); o.width = o.clientWidth; o.height = o.clientHeight;
-    const x = o.getContext('2d'); x.clearRect(0, 0, o.width, o.height); if (!q) return;
+    const x = o.getContext('2d'); x.clearRect(0, 0, o.width, o.height);
     const sc = Math.min(o.width / w, o.height / h), ox = (o.width - w * sc) / 2, oy = (o.height - h * sc) / 2;
+    if (!q) { // khung gợi ý chỗ đặt phiếu, theo chiều của khung hình
+      if (state !== 'seek' && state !== 'cool') return;
+      const fw = w * sc, fh = h * sc, sa = fw >= fh ? 1344 / 756 : 756 / 1344;
+      let gw = fw * 0.86, gh = gw / sa; if (gh > fh * 0.86) { gh = fh * 0.86; gw = gh * sa; }
+      const gx = ox + (fw - gw) / 2, gy = oy + (fh - gh) / 2, m = Math.min(gw, gh) * 0.07;
+      x.strokeStyle = 'rgba(255,255,255,0.85)'; x.lineWidth = 3; x.setLineDash([10, 8]); x.strokeRect(gx, gy, gw, gh); x.setLineDash([]);
+      x.fillStyle = 'rgba(255,255,255,0.85)'; [[gx, gy], [gx + gw - m, gy], [gx, gy + gh - m], [gx + gw - m, gy + gh - m]].forEach(([a, b]) => x.fillRect(a, b, m, m));
+      return;
+    }
     x.strokeStyle = color; x.lineWidth = 4; x.beginPath();
     q.pts.forEach((p, i) => { const X = ox + p[0] * sc, Y = oy + p[1] * sc; i ? x.lineTo(X, Y) : x.moveTo(X, Y); }); x.closePath(); x.stroke();
   }
@@ -743,7 +766,7 @@ window.APP_VER = '202612301549';
     setStatus('Đang chấm...', 'wait');
     setTimeout(() => processCanvas(c, true), 0);
   }
-  $('btnNext').onclick = () => { if (!stream) { pref('cam', 'on'); startCamera(); return; } state = 'seek'; stable = 0; lastQ = null; setStatus('Đặt phiếu vào khung, thấy đủ 4 ô vuông góc là app tự chụp'); };
+  $('btnNext').onclick = () => { if (!stream) { pref('cam', 'on'); startCamera(); return; } state = 'seek'; stable = 0; lastQ = null; setStatus(seekHint()); };
   $('btnFile').onclick = () => $('fImg').click();
   $('fImg').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; state = stream ? 'busy' : state; setStatus('Đang chấm...', 'wait'); processCanvas(await loadFileCanvas(f), false); };
   async function loadFileCanvas(file) {
@@ -816,6 +839,7 @@ window.APP_VER = '202612301549';
   function renderCount() { $('count').textContent = countText(); }
 
   function renderResult() {
+    sizeStage();
     if (!cur) { $('res').classList.add('hidden'); return; }
     const ex = cur.ex, g = grade(cur.items, ex);
     $('res').classList.remove('hidden');
