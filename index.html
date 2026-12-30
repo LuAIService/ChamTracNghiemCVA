@@ -165,7 +165,7 @@ var OMR = (function () {
   var MA_X = [1000, 1080, 1160, 1240], MA_Y = 204; // 4 ô tròn Mã đề 1-4
 
   // Ngưỡng (độ đậm đã trừ nền của phiếu)
-  var T = { FILL: 0.28, SECOND: 0.22, FAINT: 0.12, CLOSE: 0.18, BORDER: 0.28 };
+  var T = { FILL: 0.28, SECOND: 0.22, FAINT: 0.12, CLOSE: 0.18, BORDER: 0.20 };
 
   var TPL_W = 168, TPL_H = 94, TPL = null; // ảnh mẫu thu nhỏ (gán từ ngoài)
   function setTemplate(b64) {
@@ -197,6 +197,7 @@ var OMR = (function () {
   }
 
   // ---- Tìm 4 ô vuông góc ----
+  var MIN_AREA = 12;
   function findBlobs(g, w, h) {
     // ngưỡng thích nghi bằng ảnh tích phân
     var I = new Float64Array((w + 1) * (h + 1));
@@ -222,17 +223,17 @@ var OMR = (function () {
     for (var p = 0; p < w * h; p++) {
       if (!mask[p] || lab[p]) continue;
       id++; var sp = 0; stack[sp++] = p; lab[p] = id;
-      var area = 0, minx = w, maxx = 0, miny = h, maxy = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, big = false;
+      var area = 0, minx = w, maxx = 0, miny = h, maxy = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, big = false, sg = 0;
       while (sp) {
         var q = stack[--sp], qx = q % w, qy = (q / w) | 0;
-        area++; sx += qx; sy += qy; sxx += qx * qx; syy += qy * qy; sxy += qx * qy;
+        area++; sg += g[q]; sx += qx; sy += qy; sxx += qx * qx; syy += qy * qy; sxy += qx * qy;
         if (qx < minx) minx = qx; if (qx > maxx) maxx = qx; if (qy < miny) miny = qy; if (qy > maxy) maxy = qy;
         if (area > maxArea) big = true;
         var nb = [q - 1, q + 1, q - w, q + w];
         if (qx === 0) nb[0] = -1; if (qx === w - 1) nb[1] = -1;
         for (var k = 0; k < 4; k++) { var n = nb[k]; if (n >= 0 && n < w * h && mask[n] && !lab[n]) { lab[n] = id; stack[sp++] = n; } }
       }
-      if (big || area < 25) continue;
+      if (big || area < MIN_AREA) continue;
       // dùng mô-men bậc hai: ô vuông đặc (xoay góc nào cũng được) có diện tích ≈ 12·sqrt(λ1·λ2)
       var mx = sx / area, my = sy / area;
       var cxx = sxx / area - mx * mx + 1 / 12, cyy = syy / area - my * my + 1 / 12, cxy = sxy / area - mx * my;
@@ -248,7 +249,17 @@ var OMR = (function () {
       }
       var corner = (Math.sqrt(rmax) + 0.5) / Math.sqrt(area);
       if (corner < 0.63) continue;
-      blobs.push({ x: sx / area, y: sy / area, area: area, side: Math.sqrt(area), corner: corner });
+      // ô vuông góc nằm giữa lề giấy trắng: vành quanh nó (1,1 đến 1,6 lần cạnh) phải sáng hẳn
+      var side = Math.sqrt(area), bm = sg / area, r0 = side * 1.1, r1 = side * 1.6, cnt = 0, dark = 0;
+      var X0 = Math.max(0, Math.round(mx - r1)), X1 = Math.min(w - 1, Math.round(mx + r1)), Y0 = Math.max(0, Math.round(my - r1)), Y1 = Math.min(h - 1, Math.round(my + r1));
+      if (mx - r1 < 0 || my - r1 < 0 || mx + r1 > w - 1 || my + r1 > h - 1) continue;
+      var lim = bm + Math.max(35, (255 - bm) * 0.35);
+      for (var ry = Y0; ry <= Y1; ry++) for (var rx = X0; rx <= X1; rx++) {
+        var dd2 = Math.max(Math.abs(rx - mx), Math.abs(ry - my)); if (dd2 < r0) continue;
+        cnt++; if (g[ry * w + rx] < lim) dark++;
+      }
+      if (!cnt || dark / cnt > 0.08) continue;
+      blobs.push({ x: mx, y: my, area: area, side: side, corner: corner });
     }
     return blobs;
   }
@@ -277,7 +288,7 @@ var OMR = (function () {
     return 1 - Math.abs(Math.log(ratio / 1.867)) - Math.abs(Math.log(rel / 0.0235)) * 0.5 - Math.log(amax / amin) * 0.3;
   }
 
-  function candidateQuads(blobs) {
+  function candidateQuads(blobs, keep) {
     if (blobs.length < 4) return [];
     var dirs = [function (b) { return -(b.x + b.y); }, function (b) { return b.x - b.y; }, function (b) { return b.x + b.y; }, function (b) { return b.y - b.x; }];
     var tops = dirs.map(function (f) { return blobs.slice().sort(function (a, b) { return f(b) - f(a); }).slice(0, 4); });
@@ -290,7 +301,7 @@ var OMR = (function () {
       var sc = quadScore(q); if (sc > -1) out.push({ q: q, score: sc });
     }); }); }); });
     out.sort(function (a, b) { return b.score - a.score; });
-    return out.slice(0, 6);
+    return out.slice(0, keep || 6);
   }
 
   // ---- Phép biến đổi phối cảnh ----
@@ -379,7 +390,7 @@ var OMR = (function () {
   function locate(gray, w, h) {
     var sm = downscaleGray(gray, w, h, 1000);
     var blobs = findBlobs(sm.g, sm.w, sm.h);
-    var quads = candidateQuads(blobs);
+    var quads = candidateQuads(blobs, 16);
     var best = null;
     quads.forEach(function (cand) {
       var q = cand.q, e01 = dist(q[0], q[1]) + dist(q[2], q[3]), e12 = dist(q[1], q[2]) + dist(q[3], q[0]);
@@ -402,11 +413,23 @@ var OMR = (function () {
   // Dò nhanh 4 góc trên khung hình nhỏ của camera (không so mẫu), để biết khi nào tự chụp
   function quickQuad(gray, w, h) {
     var blobs = findBlobs(gray, w, h);
-    var quads = candidateQuads(blobs);
+    var quads = candidateQuads(blobs, 16);
     if (!quads.length) return null;
-    var q = quads[0].q;
+    var q = quads[0].q, best = -2;
+    if (TPL) { // chọn tứ giác khớp mẫu phiếu nhất (so ảnh thu nhỏ), như khi chấm
+      quads.forEach(function (cand) {
+        var c = cand.q, e01 = dist(c[0], c[1]) + dist(c[2], c[3]), e12 = dist(c[1], c[2]) + dist(c[3], c[0]);
+        var orders = e01 >= e12 ? [[0, 1, 2, 3], [2, 3, 0, 1]] : [[1, 2, 3, 0], [3, 0, 1, 2]];
+        orders.forEach(function (ord) {
+          var H = homography(CORNERS, ord.map(function (i) { return [c[i].x, c[i].y]; })); if (!H) return;
+          var s = ncc(warp(gray, w, h, 1, H, 0, TPL_W, TPL_H).data, TPL);
+          if (s > best) { best = s; q = c; }
+        });
+      });
+      if (best < 0.3) return null;
+    }
     var area = Math.abs((q[0].x * q[1].y - q[1].x * q[0].y) + (q[1].x * q[2].y - q[2].x * q[1].y) + (q[2].x * q[3].y - q[3].x * q[2].y) + (q[3].x * q[0].y - q[0].x * q[3].y)) / 2;
-    return { pts: q.map(function (p) { return [p.x, p.y]; }), frac: area / (w * h) };
+    return { pts: q.map(function (p) { return [p.x, p.y]; }), frac: area / (w * h), score: best };
   }
 
   function percentile(arr, p) { var a = Array.prototype.slice.call(arr).sort(function (x, y) { return x - y; }); return a[Math.min(a.length - 1, Math.floor(p * a.length))]; }
@@ -589,7 +612,7 @@ var Store = (function () {
 
 </script>
 <script>
-window.APP_VER = '202612301607';
+window.APP_VER = '202612301625';
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -599,7 +622,7 @@ window.APP_VER = '202612301607';
   const STEPS = [0.25, 0.5, 0.75, 1, 1.5, 2];
   const S = 1.0;            // tỉ lệ ảnh phiếu đã nắn so với mẫu 1344x756 (đã thử: 1.0 đọc đúng như 1.5, nhanh hơn)
   const MAX_SIDE = 1920;    // cạnh dài tối đa của ảnh đem chấm (đã thử: 1600 đọc đúng như 2400; để 1920 cho phiếu nhỏ trong khung)
-  const SCAN_SIDE = 640;    // cạnh dài khung hình nhỏ để dò 4 góc
+  const SCAN_SIDE = 800;    // cạnh dài khung hình nhỏ để dò 4 góc (thử 200 khung trên bàn tối: 640 bắt đúng 95%, 800 bắt đúng 97%)
   const fmt = x => String(Math.round(x * 1000) / 1000).replace('.', ',');
   const norm = s => String(s || '').normalize('NFC').replace(/\s+/g, ' ').trim();
   const pad2 = v => String(v).padStart(2, '0');
@@ -724,16 +747,16 @@ window.APP_VER = '202612301607';
     sctx.drawImage(v, 0, 0, small.width, small.height);
     const d = sctx.getImageData(0, 0, small.width, small.height);
     const q = OMR.quickQuad(OMR.toGray(d.data, small.width, small.height), small.width, small.height);
-    const seen = q && q.frac > 0.06;
+    const seen = q && q.frac > 0.04;
     if (state === 'hold') {           // chờ giáo viên rút phiếu vừa chấm ra
       gone = seen ? 0 : gone + 1; drawOverlay(seen ? q : null, small.width, small.height, '#9aa7b1');
       if (gone >= 4) { state = 'seek'; stable = 0; lastQ = null; setStatus(portrait() ? 'Đặt phiếu tiếp theo nằm dọc theo khung' : 'Đặt phiếu tiếp theo vào khung'); }
       return;
     }
     if (state === 'cool') { drawOverlay(q, small.width, small.height, '#ffd400'); if (Date.now() < coolUntil) return; state = 'seek'; stable = 0; lastQ = null; }
-    if (q && q.frac > 0.12) {
+    if (q && q.frac > 0.08) {
       const move = lastQ ? Math.max(...q.pts.map((p, i) => Math.hypot(p[0] - lastQ.pts[i][0], p[1] - lastQ.pts[i][1]))) : 99;
-      stable = move < small.width * 0.012 ? stable + 1 : 0; lastQ = q;
+      stable = move < Math.max(small.width, small.height) * 0.02 ? stable + 1 : 0; lastQ = q;
       drawOverlay(q, small.width, small.height, stable >= 1 ? '#2ecc71' : '#ffd400');
       setStatus(stable >= 1 ? 'Giữ yên...' : 'Đã thấy phiếu, giữ yên', 'wait');
       if (stable >= 2) captureVideo();
