@@ -106,12 +106,16 @@ nav button.on{color:var(--acc);font-weight:600}
       <div class="stage" id="stage"><video id="video" playsinline muted autoplay></video><canvas id="overlay"></canvas><div class="off" id="camOff">Camera đang tắt</div></div>
       <p class="status" id="status">Đặt phiếu vào khung, thấy đủ 4 ô vuông góc là app tự chụp</p>
       <div class="row" style="margin-top:8px">
-        <button class="pri" id="btnNext">Chấm phiếu tiếp</button>
-        <button id="btnCam">Tắt camera</button>
+        <button class="pri" id="btnShot">Chụp ngay</button>
+        <button id="btnNext">Chấm phiếu tiếp</button>
+      </div>
+      <div class="row" style="margin-top:8px">
         <button id="btnFile">Chọn ảnh</button>
+        <button id="btnCam">Tắt camera</button>
       </div>
       <input type="file" id="fImg" accept="image/*" hidden>
       <p class="count" id="count"></p>
+      <p class="info" id="verCham"></p>
     </div>
     <div class="card hidden" id="res">
       <div class="rhead"><div class="de" id="rDe"></div><div class="pts" id="rPts"></div></div>
@@ -612,7 +616,7 @@ var Store = (function () {
 
 </script>
 <script>
-window.APP_VER = '202612301625';
+window.APP_VER = '202612301630';
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -789,6 +793,12 @@ window.APP_VER = '202612301625';
     setStatus('Đang chấm...', 'wait');
     setTimeout(() => processCanvas(c, true), 0);
   }
+  // Chụp ngay khung hình đang thấy, không chờ app tự nhận 4 góc
+  $('btnShot').onclick = () => {
+    if (!stream) { pref('cam', 'on'); startCamera(); return; }
+    const v = $('video'); if (!v.videoWidth || state === 'busy') return;
+    captureVideo();
+  };
   $('btnNext').onclick = () => { if (!stream) { pref('cam', 'on'); startCamera(); return; } state = 'seek'; stable = 0; lastQ = null; setStatus(seekHint()); };
   $('btnFile').onclick = () => $('fImg').click();
   $('fImg').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; state = stream ? 'busy' : state; setStatus('Đang chấm...', 'wait'); processCanvas(await loadFileCanvas(f), false); };
@@ -1013,7 +1023,7 @@ window.APP_VER = '202612301625';
 
   /* ---------- Khởi động ---------- */
   (async function init() {
-    $('ver').textContent = 'Phiên bản ' + (window.APP_VER || '');
+    $('ver').textContent = 'Phiên bản ' + (window.APP_VER || ''); $('verCham').textContent = 'Phiên bản ' + (window.APP_VER || '');
     try {
       (await Store.all('exams')).forEach(e => { EX[e.ma] = e; });
       const r = await Store.get('kv', 'round'); if (r) ROUND = r;
