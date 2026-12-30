@@ -53,7 +53,13 @@ body.chamMode header{display:none}body.chamMode main{padding:0;max-width:none}
 .pill.bad{background:rgba(198,40,40,.94)}
 .ico{position:absolute;right:12px;bottom:12px;width:48px;height:48px;min-height:0;border-radius:50%;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.55);color:#fff;padding:0;display:flex;align-items:center;justify-content:center;z-index:1}
 #xView .off{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#e8eef2;text-align:center;padding:24px;font-size:16px}
-.xbar{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;display:flex;align-items:center;gap:10px;background:rgba(0,0,0,.55);border-radius:28px;padding:4px 8px;color:#fff;font-size:15px;font-variant-numeric:tabular-nums;z-index:1}
+/* Nút Xem lại nằm trong dải riêng, không che ảnh: dọc thì dải dưới, ngang thì cột bên phải */
+#xView{bottom:calc(56px + 60px + env(safe-area-inset-bottom))}
+.xbar{position:fixed;left:0;right:0;bottom:calc(56px + env(safe-area-inset-bottom));height:60px;display:flex;align-items:center;justify-content:center;gap:18px;background:#1b1f23;color:#fff;font-size:15px;font-variant-numeric:tabular-nums;z-index:3}
+@media (orientation:landscape){
+  #xView{bottom:calc(56px + env(safe-area-inset-bottom));right:calc(72px + env(safe-area-inset-right))}
+  .xbar{left:auto;top:0;width:calc(72px + env(safe-area-inset-right));height:auto;flex-direction:column;gap:14px;padding-right:env(safe-area-inset-right)}
+}
 .ico2{width:44px;height:44px;min-height:0;border-radius:50%;background:transparent;border:0;color:#fff;padding:0;display:flex;align-items:center;justify-content:center}
 .ico2:disabled{opacity:.3}
 /* camera cũ */
@@ -137,12 +143,12 @@ button.shot{font-size:20px;min-height:58px}
   <section class="view" id="vXem">
     <div class="full res" id="xView" aria-label="Ảnh phiếu đã chấm, vuốt ngang để chuyển tờ, chạm 2 lần để phóng to"><canvas id="xImg"></canvas>
       <div class="off hidden" id="xEmpty">Đợt này chưa có phiếu nào. Vào mục Chấm bài để chụp.</div>
-      <div class="xbar" id="xBar">
-        <button class="ico2" id="xPrev" aria-label="Tờ trước"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M15 5l-7 7 7 7"/></svg></button>
-        <span id="xPos"></span>
-        <button class="ico2" id="xNext" aria-label="Tờ sau"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 5l7 7-7 7"/></svg></button>
-        <button class="ico2" id="xDel" aria-label="Xóa phiếu này"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
-      </div>
+    </div>
+    <div class="xbar" id="xBar">
+      <button class="ico2" id="xPrev" aria-label="Tờ trước"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <span id="xPos"></span>
+      <button class="ico2" id="xNext" aria-label="Tờ sau"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 5l7 7-7 7"/></svg></button>
+      <button class="ico2" id="xDel" aria-label="Xóa phiếu này"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
     </div>
   </section>
 
@@ -190,7 +196,7 @@ var OMR = (function () {
   var MA_X = [1000, 1080, 1160, 1240], MA_Y = 204; // 4 ô tròn Mã đề 1-4
 
   // Ngưỡng (độ đậm đã trừ nền của phiếu)
-  var T = { FILL: 0.28, SECOND: 0.22, FAINT: 0.12, CLOSE: 0.18, BORDER: 0.20 };
+  var T = { FILL: 0.28, SECOND: 0.22, FAINT: 0.12, CLOSE: 0.18, BORDER: 0.20, GLARE: 0.08, GLARE_W: +(typeof process !== 'undefined' && process.env && process.env.GW || 1.05) };
 
   var TPL_W = 168, TPL_H = 94, TPL = null; // ảnh mẫu thu nhỏ (gán từ ngoài)
   function setTemplate(b64) {
@@ -530,6 +536,15 @@ var OMR = (function () {
     var all = []; cells.forEach(function (c) { c.forEach(function (b) { all.push(b.fill); }); });
     var base = percentile(all, 0.5);
     var res = [], badBorder = 0;
+    // Lóa: vòng in gần như mất, hoặc ô sáng hơn hẳn các ô cùng hàng cách 2-4 cột (đèn chiếu loang thì sáng dần đều, không tính).
+    // Ảnh chỉ hơi mờ thì vòng in nhạt đi nhưng ô không sáng lên, nên không tính là lóa.
+    var glareOf = function (b, q, r) {
+      if (b.fill >= 0.5) return false;
+      if (b.border < T.GLARE) return true;
+      var ref = [];
+      for (var k = q - 4; k <= q + 4; k++) { if (k < 0 || k > 15 || Math.abs(k - q) < 2) continue; ref.push(cells[k][r].white); }
+      return ref.length > 0 && b.white >= 225 && b.white > percentile(ref, 0.5) * T.GLARE_W;
+    };
     for (var q = 0; q < nq; q++) {
       var col = cells[q];
       var d = col.map(function (b) { return b.fill - base; });
@@ -538,8 +553,9 @@ var OMR = (function () {
       var strongs = idx.filter(function (i) { return d[i] >= T.FILL; });
       if (strongs.length === 1 && second >= T.SECOND) strongs.push(idx[1]);
       var bordBad = col.filter(function (b) { return b.border < T.BORDER && b.fill < 0.5; }).length;
+      var glareBad = col.filter(function (b, r) { return glareOf(b, q, r); }).length;
       var item = { q: q + 1, ans: '', flag: '', marks: [], fills: col.map(function (b) { return Math.round(b.fill * 100) / 100; }) };
-      if (bordBad) badBorder++;
+      if (glareBad) badBorder++;
       if (strongs.length >= 2) {
         item.flag = 'multi'; item.marks = strongs.sort().map(function (i) { return LETTERS[i]; });
       } else if (strongs.length === 1) {
@@ -549,7 +565,7 @@ var OMR = (function () {
         if (second >= T.FAINT) { item.flag = 'multi'; item.marks = [idx[0], idx[1]].sort().map(function (i) { return LETTERS[i]; }); }
         else { item.ans = LETTERS[idx[0]]; item.flag = 'faint'; }
       }
-      if (!item.flag && bordBad) item.flag = 'glare';
+      if (!item.flag && glareBad) item.flag = 'glare';
       res.push(item);
     }
     return { items: res, base: base, badBorder: badBorder };
@@ -561,7 +577,8 @@ var OMR = (function () {
     var d = ma.map(function (b) { return b.fill - base; });
     var idx = [0, 1, 2, 3].sort(function (a, b) { return d[b] - d[a]; });
     var strong = d.filter(function (v) { return v >= T.FILL; }).length;
-    if (ma.some(function (b) { return b.border < T.BORDER && b.fill < 0.5; })) return { code: '', why: 'Ô Mã đề bị lóa hoặc mờ' };
+    // Chỉ coi là lóa khi vòng in của ô gần như mất hẳn; ảnh hơi mờ vẫn đọc theo độ đậm của ô
+    if (ma.some(function (b) { return b.border < T.GLARE && b.fill < 0.5; })) return { code: '', why: 'Ô Mã đề bị lóa' };
     if (strong >= 2 || (strong === 1 && d[idx[1]] >= T.FAINT)) return { code: '', why: 'Phiếu tô từ 2 ô Mã đề trở lên' };
     if (strong === 1) return { code: String(idx[0] + 1), why: '' };
     if (d[idx[0]] >= T.FAINT) return { code: '', why: 'Ô Mã đề tô mờ' };
@@ -581,7 +598,7 @@ var OMR = (function () {
     var ma = decideMa(cells.ma, dec.base);
     var retake = dec.badBorder > Math.max(2, nq * 0.25);
     return {
-      ok: true, retake: retake, reason: retake ? 'Ảnh mờ, lóa hoặc thiếu sáng, nên chụp lại' : '',
+      ok: true, retake: retake, reason: retake ? 'Ảnh bị lóa hoặc quá tối' : '',
       score: loc.score, warped: col, S: S, items: dec.items, base: dec.base, corners: loc.pts, maDe: ma.code, maWhy: ma.why,
       maFills: cells.ma.map(function (b) { return Math.round((b.fill - dec.base) * 100) / 100; })
     };
@@ -638,7 +655,7 @@ var Store = (function () {
 
 </script>
 <script>
-window.APP_VER = '202612301707';
+window.APP_VER = '202612301733';
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
