@@ -1,5 +1,5 @@
 /* Cho app chạy offline: lưu sẵn các file của app trong máy. Trang chính lấy bản mới từ mạng trước, mất mạng thì dùng bản đã lưu */
-const CACHE = 'cham-thi-v3-202612301733';
+const CACHE = 'cham-thi-v3-202612311535';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './phieu-tra-loi.pdf'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
