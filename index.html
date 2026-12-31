@@ -34,7 +34,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 .row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1 1 120px}
 .info{font-size:14px;color:var(--mute);margin:6px 0 0}
 .err{color:var(--bad);font-size:14px}
-nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr 1fr;padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr 1fr 1fr;padding-bottom:env(safe-area-inset-bottom);z-index:5}
 nav button{border:0;border-radius:0;background:none;font-size:13px;min-height:56px;padding:6px 2px;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--mute)}
 nav button svg{width:24px;height:24px}
 nav button.on{color:var(--acc);font-weight:600}
@@ -156,7 +156,7 @@ button.shot{font-size:20px;min-height:58px}
   <section class="view" id="vDe">
     <div class="card"><h2>4 mã đề</h2><div id="slots"></div></div>
     <div class="card"><h2>Cách chấm</h2>
-      <p class="info" style="color:var(--ink)">1. Vào mục Chấm bài, đặt phiếu cho 4 ô vuông đen nằm gần 4 ô vàng của khung nét đứt.<br>2. Chạm vào màn hình để chụp. App kêu bíp và hiện ảnh phiếu đã chấm: điểm ở góc trên, ✓ ✗ dưới từng câu, câu sai có vòng đỏ khoanh đáp án đúng, câu cần nhìn lại có khung cam.<br>3. Chụm hoặc xòe 2 ngón để thu nhỏ, phóng to ảnh.<br>4. Chạm 2 lần liên tiếp vào ảnh để quay lại chụp tờ tiếp.<br>5. Mục Xem lại có ảnh tất cả phiếu đã chấm trong đợt, theo thứ tự chụp: vuốt ngang hoặc bấm mũi tên để chuyển tờ, chạm 2 lần để phóng to. Muốn chụp cả xấp rồi mới chép điểm, chị bật Chụp liên tục ở phần Cài đặt bên dưới.</p></div>
+      <p class="info" style="color:var(--ink)">1. Vào mục Chấm bài, đặt phiếu cho 4 ô vuông đen nằm gần 4 ô vàng của khung nét đứt.<br>2. Chạm vào màn hình để chụp. App kêu bíp và hiện ảnh phiếu đã chấm: điểm ở góc trên, ✓ ✗ dưới từng câu, câu sai có vòng đỏ khoanh đáp án đúng, câu cần nhìn lại có khung cam.<br>3. Chụm hoặc xòe 2 ngón để thu nhỏ, phóng to ảnh.<br>4. Chạm 2 lần liên tiếp vào ảnh để quay lại chụp tờ tiếp.<br>5. Mục Xem lại có ảnh tất cả phiếu đã chấm trong đợt, theo thứ tự chụp: vuốt ngang hoặc bấm mũi tên để chuyển tờ, chạm 2 lần để phóng to. Muốn chụp cả xấp rồi mới chép điểm, chị bật Chụp liên tục ở phần Cài đặt bên dưới.<br>6. Mục Kiểm lại: giáo viên thứ hai chụp bài đã chấm tay bằng bút đỏ (dấu ✓ ✗ dưới mỗi câu, khoanh đáp án đúng ở câu sai). App chấm lại và báo ngay câu nào thiếu dấu, đánh nhầm, chưa khoanh hoặc khoanh nhầm.</p></div>
     <div class="card"><h2>Đợt chấm</h2><p class="info" id="roundInfo"></p>
       <div class="row" style="margin-top:8px"><button class="dan" id="btnEnd">Kết thúc đợt</button></div>
       <p class="info">Kết thúc đợt sẽ xóa đáp án cả 4 mã đề và số phiếu đã đếm, để nhập đề cho môn hoặc đợt sau.</p></div>
@@ -173,6 +173,7 @@ button.shot{font-size:20px;min-height:58px}
 
 <nav id="nav">
   <button data-v="vCham" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h3l2-3h6l2 3h3v12H4z"/><circle cx="12" cy="13" r="4"/></svg>Chấm bài</button>
+  <button data-v="vKiem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h3l2-3h6l2 3h3v12H4z"/><path d="M9 13l2 2 4-4"/></svg>Kiểm lại</button>
   <button data-v="vXem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="14" height="11" rx="1.5"/><path d="M7 19h14V9"/></svg>Xem lại</button>
   <button data-v="vDe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="7" cy="7" r="3"/><circle cx="17" cy="7" r="3"/><circle cx="7" cy="17" r="3"/><circle cx="17" cy="17" r="3"/></svg>Mã đề</button>
 </nav>
@@ -206,6 +207,11 @@ var OMR = (function () {
   }
 
   // ---- Tiện ích ảnh ----
+  function toGrayMax(rgba, w, h) {
+    var g = new Uint8ClampedArray(w * h);
+    for (var i = 0, j = 0; i < g.length; i++, j += 4) { var r = rgba[j], gg = rgba[j + 1], b = rgba[j + 2], lum = (r * 77 + gg * 150 + b * 29) >> 8, mx = r > gg ? (r > b ? r : b) : (gg > b ? gg : b); var rd = r - (gg > b ? gg : b), k = rd <= 10 ? 0 : rd >= 40 ? 1 : (rd - 10) / 30; g[i] = lum + (Math.max(mx, 230) - lum) * k; }
+    return g;
+  }
   function toGray(rgba, w, h) {
     var g = new Uint8ClampedArray(w * h);
     for (var i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (rgba[j] * 77 + rgba[j + 1] * 150 + rgba[j + 2] * 29) >> 8;
@@ -585,14 +591,104 @@ var OMR = (function () {
     return { code: '', why: 'Phiếu chưa tô Mã đề' };
   }
 
+  // ---- Nét bút đỏ của giáo viên chấm tay (mục Kiểm lại) ----
+  // Điểm ảnh "đỏ": đỏ hơn hẳn màu giấy (so với trung vị của phiếu), kênh xanh lá thấp hơn rõ so với đỏ.
+  // Dải màu rộng để nhận cả đỏ tươi, đỏ sẫm, đỏ cam nhạt, hồng đỏ của các loại bút khác nhau.
+  var RED = { DIFF: 26, MIN: 18, GR: 0.80, BR: 0.97, RMIN: 70 };
+  function redMask(col) {
+    var d = col.data, n = col.w * col.h, rd = new Int16Array(n), samp = [];
+    for (var i = 0, j = 0; i < n; i++, j += 4) { var r = d[j], g = d[j + 1], b = d[j + 2]; rd[i] = r - (g > b ? g : b); if ((i & 63) === 0) samp.push(rd[i]); }
+    var med = percentile(samp, 0.5), th = Math.max(RED.MIN, med + RED.DIFF), m = new Uint8Array(n);
+    for (i = 0, j = 0; i < n; i++, j += 4) {
+      var R = d[j]; if (rd[i] > th && R > RED.RMIN && d[j + 1] < R * RED.GR && d[j + 2] < R * RED.BR) m[i] = 1;
+    }
+    return m;
+  }
+  // Dấu đúng/sai dưới mỗi cột (hoặc ở ô tiêu đề "Câu ..") và vòng khoanh quanh các ô A-D
+  function readRedMarks(m, W, H, S, nq) {
+    var out = [];
+    function zone(x0, y0, x1, y1) {
+      x0 = Math.max(0, Math.round(x0 * S)); y0 = Math.max(0, Math.round(y0 * S)); x1 = Math.min(W - 1, Math.round(x1 * S)); y1 = Math.min(H - 1, Math.round(y1 * S));
+      var pts = [], bx0 = 1e9, by0 = 1e9, bx1 = -1, by1 = -1;
+      for (var y = y0; y <= y1; y++) for (var x = x0; x <= x1; x++) if (m[y * W + x]) { pts.push(x, y); if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; }
+      return { n: pts.length / 2, pts: pts, bx0: bx0, by0: by0, bx1: bx1, by1: by1 };
+    }
+    // vùng dưới cột: lấy các mảng đỏ có tâm nằm dưới lưới (bỏ vòng khoanh ô D tràn xuống), cho phép dấu nhô lên ô D
+    function zoneBelow(cx) {
+      var x0 = Math.max(0, Math.round((cx - 36) * S)), x1 = Math.min(W - 1, Math.round((cx + 36) * S)), y0 = Math.round((ROWS[3] + 8) * S), y1 = Math.min(H - 1, Math.round((TH - 4) * S));
+      var bw = x1 - x0 + 1, bh = y1 - y0 + 1, lab = new Int32Array(bw * bh), id = 0, keep = [];
+      for (var yy = 0; yy < bh; yy++) for (var xx = 0; xx < bw; xx++) {
+        if (lab[yy * bw + xx] || !m[(yy + y0) * W + xx + x0]) continue;
+        id++; var st = [yy * bw + xx], pts = [], sy = 0; lab[yy * bw + xx] = id;
+        while (st.length) {
+          var p = st.pop(), px = p % bw, py = (p / bw) | 0; pts.push(px + x0, py + y0); sy += py + y0;
+          for (var dy = -2; dy <= 2; dy++) for (var dx = -2; dx <= 2; dx++) {   // nối nét đứt quãng (cách 2 điểm ảnh)
+            var nx = px + dx, ny = py + dy; if (nx < 0 || ny < 0 || nx >= bw || ny >= bh) continue;
+            var k = ny * bw + nx; if (!lab[k] && m[(ny + y0) * W + nx + x0]) { lab[k] = id; st.push(k); }
+          }
+        }
+        if (sy / (pts.length / 2) > (GRID_BOTTOM - 6) * S) keep = keep.concat(pts);
+      }
+      var z = { n: keep.length / 2, pts: keep, bx0: 1e9, by0: 1e9, bx1: -1, by1: -1 };
+      for (var i = 0; i < keep.length; i += 2) { var X = keep[i], Y = keep[i + 1]; if (X < z.bx0) z.bx0 = X; if (X > z.bx1) z.bx1 = X; if (Y < z.by0) z.by0 = Y; if (Y > z.by1) z.by1 = Y; }
+      return z;
+    }
+    function hasInk(z, fx, fy, rad) {
+      var cx = z.bx0 + fx * (z.bx1 - z.bx0), cy = z.by0 + fy * (z.by1 - z.by0), r2 = rad * rad;
+      for (var i = 0; i < z.pts.length; i += 2) { var dx = z.pts[i] - cx, dy = z.pts[i + 1] - cy; if (dx * dx + dy * dy <= r2) return true; }
+      return false;
+    }
+    function cov(z, pts, rad) { var c = 0; pts.forEach(function (p) { if (hasInk(z, p[0], p[1], rad)) c++; }); return c / pts.length; }
+    function classify(z) {
+      var w = z.bx1 - z.bx0 + 1, h = z.by1 - z.by0 + 1;
+      if (z.n < 25 * S * S || Math.max(w, h) < 10 * S) return { mark: z.n > 6 * S * S ? '?' : '', n: z.n };
+      // dấu ✗: nét chạm ít nhất 3 góc khung bao và qua giữa; dấu ✓: góc dưới phải trống, góc trên phải có nét
+      var rad = Math.max(2.5 * S, 0.2 * Math.min(w, h));
+      var cTL = hasInk(z, 0, 0, rad), cTR = hasInk(z, 1, 0, rad), cBL = hasInk(z, 0, 1, rad), cBR = hasInk(z, 1, 1, rad), mid = hasInk(z, 0.5, 0.5, rad);
+      var f = { tl: +cTL, tr: +cTR, bl: +cBL, br: +cBR, mid: +mid, w: w, h: h };
+      var nc = cTL + cTR + cBL + cBR;
+      if (nc >= 3 && mid) return { mark: 'cross', n: z.n, f: f };
+      if (!cBR && cTR && nc <= 2) return { mark: 'tick', n: z.n, f: f };
+      return { mark: '?', n: z.n, f: f };
+    }
+    for (var q = 0; q < nq; q++) {
+      var cx = COLS[q];
+      var zb = zoneBelow(cx), zh = zone(cx - 34, GRID_TOP + 5, cx + 34, ROWS[0] - 40);
+      var z = zh.n > zb.n * 1.5 ? zh : zb, res = classify(z);
+      // vòng khoanh: số cung (trên 24) có nét đỏ trong vành 19-42 px quanh tâm ô
+      var circ = [0, 1, 2, 3].map(function (r) {
+        var cy = ROWS[r], sec = new Uint8Array(24), R0 = 19 * S, R1 = 42 * S;
+        for (var y = Math.round((cy - 42) * S); y <= Math.round((cy + 42) * S); y++) for (var x = Math.round((cx - 42) * S); x <= Math.round((cx + 42) * S); x++) {
+          if (x < 0 || y < 0 || x >= W || y >= H || !m[y * W + x]) continue;
+          var dx = x - cx * S, dy = y - cy * S, rr = Math.sqrt(dx * dx + dy * dy);
+          if (rr < R0 || rr > R1) continue;
+          sec[Math.min(23, Math.floor((Math.atan2(dy, dx) + Math.PI) / (2 * Math.PI) * 24))] = 1;
+        }
+        var c = 0; for (var k = 0; k < 24; k++) c += sec[k]; return c / 24;
+      });
+      var best = 0; for (var r = 1; r < 4; r++) if (circ[r] > circ[best]) best = r;
+      out.push({ mark: res.mark, n: res.n, f: res.f, circle: circ[best] >= 0.5 ? best : -1, circ: circ.map(function (v) { return Math.round(v * 100) / 100; }) });
+    }
+    return out;
+  }
+
   // Xử lý 1 phiếu. rgba: ảnh màu đầy đủ (Uint8ClampedArray), nq: số câu của đề.
-  function processSheet(rgba, w, h, nq, S) {
+  // opts.red: phiếu đã chấm tay bằng bút đỏ: bỏ nét đỏ trước khi đọc ô tô, rồi đọc dấu đúng/sai và vòng khoanh.
+  function processSheet(rgba, w, h, nq, S, opts) {
     S = S || 1.5;
     var gray = toGray(rgba, w, h);
-    var loc = locate(gray, w, h);
+    // phiếu chấm tay: dò 4 góc trên kênh sáng nhất để nét đỏ sát ô vuông góc không che mất góc
+    var loc = locate(opts && opts.red ? toGrayMax(rgba, w, h) : gray, w, h);
     if (!loc) return { ok: false, retake: true, reason: 'Không thấy đủ 4 ô vuông góc' };
     if (TPL && loc.score < 0.35) return { ok: false, retake: true, reason: 'Không nhận ra mẫu phiếu (thiếu góc hoặc ảnh bị che)', score: loc.score };
-    var col = warpColorGray(rgba, w, h, loc.H, S);
+    var col = warpColorGray(rgba, w, h, loc.H, S), red = null;
+    if (opts && opts.red) {
+      var rm = redMask(col), G = col.gray, CW = col.w, gs = [];
+      for (var i = 0; i < G.length; i += 97) gs.push(G[i]);
+      var paper = percentile(gs, 0.8);   // xóa nét đỏ (nới 1 điểm ảnh), tô bằng màu giấy để không bị coi là lóa
+      for (i = 0; i < rm.length; i++) if (rm[i] || (rm[i - 1] || rm[i + 1] || rm[i - CW] || rm[i + CW])) G[i] = paper;
+      red = readRedMarks(rm, col.w, col.h, S, nq); red.mask = rm;
+    }
     var cells = measureFast(col.gray, col.w, col.h, S);
     var dec = decide(cells, nq);
     var ma = decideMa(cells.ma, dec.base);
@@ -600,7 +696,7 @@ var OMR = (function () {
     return {
       ok: true, retake: retake, reason: retake ? 'Ảnh bị lóa hoặc quá tối' : '',
       score: loc.score, warped: col, S: S, items: dec.items, base: dec.base, corners: loc.pts, maDe: ma.code, maWhy: ma.why,
-      maFills: cells.ma.map(function (b) { return Math.round((b.fill - dec.base) * 100) / 100; })
+      maFills: cells.ma.map(function (b) { return Math.round((b.fill - dec.base) * 100) / 100; }), red: red
     };
   }
 
@@ -608,7 +704,7 @@ var OMR = (function () {
     TW: TW, TH: TH, COLS: COLS, ROWS: ROWS, LETTERS: LETTERS, NAME_BOX: NAME_BOX, CORNERS: CORNERS,
     GRID_TOP: GRID_TOP, GRID_BOTTOM: GRID_BOTTOM, MARK_Y: MARK_Y, MA_X: MA_X, MA_Y: MA_Y, T: T, decideMa: decideMa,
     setTemplate: setTemplate, toGray: toGray, locate: locate, warp: warp, measure: measure, warpColorGray: warpColorGray, measureFast: measureFast, decide: decide,
-    processSheet: processSheet, quickQuad: quickQuad, homography: homography, applyH: applyH
+    processSheet: processSheet, toGrayMax: toGrayMax, findBlobs: findBlobs, downscaleGray: downscaleGray, redMask: redMask, readRedMarks: readRedMarks, RED: RED, quickQuad: quickQuad, homography: homography, applyH: applyH
   };
 })();
 if (typeof module !== 'undefined') module.exports = OMR;
@@ -655,7 +751,7 @@ var Store = (function () {
 
 </script>
 <script>
-window.APP_VER = '202612301733';
+window.APP_VER = '202612311009';
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -731,12 +827,17 @@ window.APP_VER = '202612301733';
   }
 
   /* ---------- Điều hướng ---------- */
-  const TITLES = { vCham: 'Chấm bài', vXem: 'Xem lại', vDe: 'Mã đề' };
+  const TITLES = { vCham: 'Chấm bài', vKiem: 'Kiểm lại', vXem: 'Xem lại', vDe: 'Mã đề' };
+  let MODE = 'cham';   // cham: chấm bài | kiem: kiểm lại bài giáo viên khác đã chấm tay bằng bút đỏ (dùng chung khung camera)
   function go(v) {
-    document.querySelectorAll('.view').forEach(s => s.classList.toggle('on', s.id === v));
+    const sec = v === 'vKiem' ? 'vCham' : v, mode = v === 'vKiem' ? 'kiem' : 'cham';
+    if ((v === 'vCham' || v === 'vKiem') && mode !== MODE) { MODE = mode; if (state === 'result') { $('resView').classList.add('hidden'); state = stream ? 'ready' : 'off'; } }
+    document.body.classList.toggle('kiemMode', MODE === 'kiem');
+    document.querySelectorAll('.view').forEach(s => s.classList.toggle('on', s.id === sec));
     document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
     $('title').textContent = TITLES[v]; window.scrollTo(0, 0);
-    document.body.classList.toggle('chamMode', v === 'vCham' || v === 'vXem');
+    document.body.classList.toggle('chamMode', v === 'vCham' || v === 'vKiem' || v === 'vXem');
+    if (v === 'vKiem') v = 'vCham';
     if (v === 'vCham') { if (state !== 'result') startCamera(); else setTimeout(() => zRes.fit(), 50); }
     else { stopCamera(); if (v === 'vDe') { leaveLandscape(); renderDe(); } else openXem(); }
   }
@@ -815,6 +916,7 @@ window.APP_VER = '202612301733';
   let cur = null, prev = null;
   function retake(msg) { beep('bad'); pill(msg + '. Chụp lại.', 'bad'); }
   function processCanvas(c) {
+    if (MODE === 'kiem') return processKiem(c);
     const id = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height);
     const r = OMR.processSheet(id.data, c.width, c.height, 16, S);
     if (!r.ok) { retake(r.reason); return; }
@@ -838,6 +940,81 @@ window.APP_VER = '202612301733';
     else showResult();
   }
   const cont = () => $('optCont').checked;
+
+  /* ================= KIỂM LẠI: SOÁT BÀI ĐÃ CHẤM TAY BẰNG BÚT ĐỎ ================= */
+  // Giáo viên 1 chấm tay: dấu ✓/✗ dưới mỗi câu, khoanh đáp án đúng ở câu sai, đều bằng bút đỏ.
+  // Giáo viên 2 chụp bài: app tự chấm lại rồi so với nét đỏ, báo ngay câu chấm thiếu hoặc sai.
+  const KS = { n: 0, bad: 0 };
+  let kcur = null;
+  function processKiem(c) {
+    const id = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height);
+    const r = OMR.processSheet(id.data, c.width, c.height, 16, S, { red: true });
+    if (!r.ok) { retake(r.reason); return; }
+    if (!r.maDe) { retake(r.maWhy); return; }
+    if (r.retake) { retake(r.reason); return; }
+    const ex = exam(r.maDe);
+    if (!ex) { beep('bad'); pill(`Mã đề ${r.maDe} chưa có đáp án. Vào mục Mã đề để nhập.`, 'bad'); return; }
+    const items = r.items.slice(0, ex.soCau).map(it => ({ ans: it.ans, flag: it.flag, marks: it.marks }));
+    const g = grade(items, ex), red = r.red.slice(0, ex.soCau);
+    const ink = red.reduce((s, m) => s + m.n, 0) + red.filter(m => m.circle >= 0).length * 50;
+    if (ink < 60 * S * S * 4) { retake('Không thấy nét bút đỏ trên phiếu. Phiếu chưa chấm tay hoặc bút không phải màu đỏ'); return; }
+    const LET = 'ABCD', probs = [];   // { q, lv: 'err' | 'warn', text, circleAt }
+    g.rows.forEach((row, q) => {
+      const m = red[q], ok = row.st === 'dung', unsure = row.flag && row.flag !== 'multi';
+      const keyI = LET.indexOf(row.key);
+      if (unsure) { probs.push({ q: row.q, lv: 'warn', text: `Câu ${row.q}: phiếu tô mờ hoặc chưa rõ, thầy cô tự xem lại` }); return; }
+      if (!m.mark) probs.push({ q: row.q, lv: 'err', text: `Câu ${row.q}: chưa có dấu ${ok ? 'đúng' : 'sai'}` });
+      else if (m.mark === '?') probs.push({ q: row.q, lv: 'warn', text: `Câu ${row.q}: dấu đúng/sai chưa rõ` });
+      else if (ok && m.mark === 'cross') probs.push({ q: row.q, lv: 'err', text: `Câu ${row.q}: đánh sai nhưng học sinh làm đúng` });
+      else if (!ok && m.mark === 'tick') probs.push({ q: row.q, lv: 'err', text: `Câu ${row.q}: đánh đúng nhưng học sinh làm sai` });
+      if (!ok) {
+        if (m.circle < 0) probs.push({ q: row.q, lv: 'err', text: `Câu ${row.q}: chưa khoanh đáp án đúng ${row.key}`, circleAt: keyI });
+        else if (m.circle !== keyI) probs.push({ q: row.q, lv: 'err', text: `Câu ${row.q}: khoanh ${LET[m.circle]}, đáp án đúng là ${row.key}`, circleAt: keyI });
+      } else if (m.circle >= 0) probs.push({ q: row.q, lv: 'warn', text: `Câu ${row.q}: có vòng khoanh thừa ở ${LET[m.circle]}` });
+    });
+    const wc = document.createElement('canvas'); wc.width = r.warped.w; wc.height = r.warped.h;
+    wc.getContext('2d').putImageData(new ImageData(r.warped.data, r.warped.w, r.warped.h), 0, 0);
+    const nErr = probs.filter(p => p.lv === 'err').length;
+    KS.n++; if (nErr) KS.bad++;
+    kcur = { ex, g, probs, wc, nErr };
+    beep(nErr ? 'bad' : 'ok');
+    annotateKiem($('rImg'), wc, ex, g, probs);
+    $('resView').classList.remove('hidden'); state = 'result'; zRes.fit();
+    pill(`Đã kiểm ${KS.n} phiếu · ${KS.bad} phiếu có lỗi`, nErr ? 'bad' : '');
+  }
+  function annotateKiem(c, src, ex, g, probs) {
+    c.width = src.width; c.height = src.height;
+    const x = c.getContext('2d'); x.drawImage(src, 0, 0);
+    const P = v => v * c.width / OMR.TW; x.lineCap = 'round'; x.lineJoin = 'round';
+    const errQ = new Set(probs.filter(p => p.lv === 'err').map(p => p.q)), warnQ = new Set(probs.filter(p => p.lv === 'warn').map(p => p.q));
+    g.rows.forEach((row, q) => {
+      if (q >= 16) return;
+      const cx = P(OMR.COLS[q]);
+      if (errQ.has(row.q) || warnQ.has(row.q)) {
+        const col = errQ.has(row.q) ? '#e01b1b' : '#f08c00';
+        x.save(); x.strokeStyle = col; x.lineWidth = P(4); x.setLineDash([P(10), P(6)]);
+        x.strokeRect(cx - P(35), P(OMR.GRID_TOP + 2), P(70), P(756 - OMR.GRID_TOP - 6)); x.restore();
+        x.fillStyle = col; x.font = `bold ${P(26)}px sans-serif`; x.textAlign = 'center'; x.fillText('!', cx + P(24), P(OMR.GRID_TOP + 26));
+      }
+    });
+    probs.forEach(p => {   // chỗ cần khoanh mà chưa khoanh hoặc khoanh nhầm: vẽ vòng nét đứt xanh ở đáp án đúng
+      if (p.circleAt == null) return;
+      x.save(); x.strokeStyle = '#1565c0'; x.lineWidth = P(4); x.setLineDash([P(7), P(5)]); x.beginPath();
+      x.arc(P(OMR.COLS[p.q - 1]), P(OMR.ROWS[p.circleAt]), P(30), 0, Math.PI * 2); x.stroke(); x.restore();
+    });
+    // bảng kết luận ở trên cùng
+    const errs = probs.filter(p => p.lv === 'err'), warns = probs.filter(p => p.lv === 'warn'), lines = errs.concat(warns).slice(0, 5).map(p => p.text);
+    if (errs.length + warns.length > 5) lines.push(`... và ${errs.length + warns.length - 5} chỗ khác (khung đỏ, cam trên ảnh)`);
+    const bx = P(370), by = P(8), bw = P(930), bh = P(lines.length ? 56 + 30 * lines.length : 70);
+    x.fillStyle = 'rgba(255,255,255,0.95)'; x.fillRect(bx, by, bw, bh);
+    const ok = !errs.length; x.strokeStyle = ok ? '#14853b' : '#e01b1b'; x.lineWidth = P(4); x.strokeRect(bx, by, bw, bh);
+    x.textAlign = 'left'; x.textBaseline = 'top'; x.fillStyle = ok ? '#14853b' : '#e01b1b'; x.font = `bold ${P(30)}px sans-serif`;
+    x.fillText(ok ? (warns.length ? '✓ Chấm đúng, có chỗ cần xem lại' : '✓ Giáo viên chấm đúng') : `✗ Có ${errs.length} lỗi chấm tay`, bx + P(16), by + P(12));
+    x.font = `bold ${P(20)}px sans-serif`; x.fillStyle = '#222'; x.textAlign = 'right';
+    x.fillText(`Mã đề ${ex.ma} · Đúng ${g.dung}/${g.n} · Điểm ${fmt(g.diem)}`, bx + bw - P(16), by + P(18)); x.textAlign = 'left';
+    x.font = `${P(21)}px sans-serif`;
+    lines.forEach((t, i) => { x.fillStyle = i < errs.length ? '#b71c1c' : '#a35a00'; x.fillText('• ' + t, bx + P(18), by + P(56 + 30 * i)); });
+  }
   async function saveSheet(c) {
     const blob = await new Promise(ok => c.wc.toBlob(ok, 'image/jpeg', 0.8));
     const t = Date.now(), rec = { id: String(t).padStart(15, '0') + Math.random().toString(36).slice(2, 5), t, ma: c.ex.ma, items: c.items, blob, th: Array.from(c.th), sig: c.sig };
